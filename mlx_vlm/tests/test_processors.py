@@ -2197,6 +2197,66 @@ class TestPaddleOCRVLPatch(unittest.TestCase):
         )
 
 
+class TestUnlimitedOCRPatch(unittest.TestCase):
+    def test_patch_intercepts(self):
+        _assert_patch_intercepts(
+            self,
+            "unlimited-ocr",
+            "mlx_vlm.models.unlimited_ocr",
+            "UnlimitedOCRProcessor",
+        )
+
+    def test_processor_packs_gundam_and_base_multi_image_modes(self):
+        from mlx_vlm.models.unlimited_ocr import UnlimitedOCRProcessor
+
+        class Tokenizer:
+            bos_token_id = 0
+            eos_token_id = 1
+            pad_token_id = 2
+            pad_token = "<pad>"
+            padding_side = "left"
+            vocab = {"<image>": 128815}
+
+            def add_special_tokens(self, special_tokens):
+                for tokens in special_tokens.values():
+                    if isinstance(tokens, str):
+                        tokens = [tokens]
+                    for token in tokens:
+                        self.vocab.setdefault(token, len(self.vocab) + 3)
+
+            def encode(self, text, add_special_tokens=False):
+                return [10] * max(1, len(text.split())) if text else []
+
+            def decode(self, ids, **kwargs):
+                return ""
+
+        processor = UnlimitedOCRProcessor(
+            tokenizer=Tokenizer(),
+            candidate_resolutions=((1024, 1024),),
+            patch_size=16,
+            downsample_ratio=4,
+        )
+        image = Image.new("RGB", (900, 600), "white")
+
+        gundam = processor(
+            text="<image>document parsing.",
+            images=[image],
+            image_mode="gundam",
+        )
+        self.assertEqual(gundam["images"][0].shape[1:], (3, 640, 640))
+        self.assertEqual(gundam["images"][1].shape, (1, 3, 1024, 1024))
+        self.assertEqual(gundam["images_spatial_crop"].shape, (1, 2))
+
+        base = processor(
+            text="<image>Multi page parsing.",
+            images=[image, image],
+            image_mode="base",
+        )
+        self.assertEqual(base["images"][0].shape, (1, 3, 1024, 1024))
+        self.assertEqual(base["images"][1].shape, (2, 3, 1024, 1024))
+        self.assertEqual(base["images_spatial_crop"].shape, (2, 2))
+
+
 class TestQwen3_5Patch(unittest.TestCase):
     def test_patch_intercepts(self):
         _assert_patch_intercepts(

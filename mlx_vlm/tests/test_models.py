@@ -5408,6 +5408,88 @@ class TestGetInputEmbeddings(unittest.TestCase):
         )
         self._check_returns_input_embeddings_features(model, "deepseekocr")
 
+    def test_unlimited_ocr_config_and_sanitize(self):
+        import mlx.core as mx
+
+        from mlx_vlm.models import unlimited_ocr
+        from mlx_vlm.utils import get_model_and_args, update_module_configs
+
+        hf_config = {
+            "model_type": "unlimited-ocr",
+            "language_config": {
+                "hidden_size": 16,
+                "num_hidden_layers": 1,
+                "intermediate_size": 32,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 2,
+                "vocab_size": 32,
+                "q_lora_rank": None,
+                "kv_lora_rank": None,
+                "qk_rope_head_dim": 0,
+                "qk_nope_head_dim": 0,
+                "v_head_dim": 8,
+                "moe_intermediate_size": 16,
+                "n_shared_experts": 1,
+                "n_routed_experts": 2,
+                "num_experts_per_tok": 1,
+            },
+            "vision_config": {
+                "model_type": "vision",
+                "width": {
+                    "clip-l-14-224": {
+                        "layers": 1,
+                        "width": 16,
+                        "heads": 2,
+                        "patch_size": 14,
+                    }
+                },
+            },
+            "projector_config": {
+                "projector_type": "linear",
+                "input_dim": 16,
+                "n_embed": 16,
+            },
+        }
+        arch, model_type = get_model_and_args(hf_config)
+        self.assertIs(arch, unlimited_ocr)
+        self.assertEqual(model_type, "unlimited_ocr")
+
+        config = unlimited_ocr.ModelConfig.from_dict(hf_config)
+        self.assertEqual(config.model_type, "unlimited-ocr")
+        self.assertEqual(config.text_config.num_hidden_layers, 1)
+        self.assertEqual(config.vision_config.hidden_size, 16)
+        self.assertEqual(config.vision_config.num_attention_heads, 2)
+
+        load_config = dict(hf_config)
+        if "language_config" in load_config and not load_config.get("text_config"):
+            load_config["text_config"] = load_config["language_config"]
+        load_config.setdefault("vision_config", {})
+        load_config.setdefault("audio_config", {})
+        model_config = arch.ModelConfig.from_dict(load_config)
+        model_config = update_module_configs(
+            model_config, arch, load_config, ["text", "vision", "projector", "audio"]
+        )
+        self.assertEqual(model_config.text_config.num_hidden_layers, 1)
+
+        weights = unlimited_ocr.Model.sanitize(
+            {
+                "model.layers.0.input_layernorm.weight": mx.ones((16,)),
+                "model.vision_model.embeddings.class_embedding": mx.ones((16,)),
+                "model.sam_model.patch_embed.proj.weight": mx.ones((16, 3, 2, 2)),
+                "model.projector.layers.weight": mx.ones((16, 16)),
+                "model.view_seperator": mx.ones((16,)),
+                "model.image_newline": mx.ones((16,)),
+                "lm_head.weight": mx.ones((32, 16)),
+            }
+        )
+        self.assertIn("language_model.model.layers.0.input_layernorm.weight", weights)
+        self.assertIn("vision_model.embeddings.class_embedding", weights)
+        self.assertIn("sam_model.patch_embed.proj.weight", weights)
+        self.assertIn("projector.layers.weight", weights)
+        self.assertIn("view_separator", weights)
+        self.assertIn("image_newline", weights)
+        self.assertIn("language_model.lm_head.weight", weights)
+
     def test_falcon_ocr_input_embeddings(self):
         from mlx_vlm.models import falcon_ocr
 

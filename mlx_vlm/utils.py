@@ -46,6 +46,7 @@ MODEL_REMAPPING = {
     "falcon-perception": "falcon_perception",
     "nemotronh_nano_omni_reasoning_v3": "nemotron_h_nano_omni",
     "cohere2moe": "cohere2_moe",
+    "unlimited-ocr": "unlimited_ocr",
 }
 
 MAX_FILE_SIZE_GB = 5
@@ -521,6 +522,8 @@ python -m mlx_vlm.convert --hf-path <local_dir> --mlx-path <mlx_dir>
     model_class, _ = get_model_and_args(config=config)
 
     # Initialize text and vision configs if not present
+    if "language_config" in config and not config.get("text_config"):
+        config["text_config"] = config["language_config"]
     config.setdefault("text_config", config.pop("llm_config", {}))
     config.setdefault("vision_config", {})
     config.setdefault("audio_config", {})
